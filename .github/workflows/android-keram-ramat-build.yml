@@ -1,0 +1,102 @@
+name: Android Build (કેરમ રમત APK)
+
+# Builds the Vite web app, wraps it in a Capacitor Android project and
+# uploads an installable debug APK as a workflow artifact.
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android-apk:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      # The project's esbuild ^0.25 conflicts with the peer range of vite 8,
+      # so install with --legacy-peer-deps (same result as the bun.lock build).
+      - name: Install web dependencies
+        run: npm install --legacy-peer-deps --no-audit --no-fund
+
+      - name: Build web app
+        run: npm run build
+
+      - name: Create / sync Capacitor Android project
+        run: |
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android platform and build tools
+        run: sdkmanager "platforms;android-37.0" "build-tools;37.0.0" "platform-tools"
+
+      - name: Set app launcher icons
+        run: |
+          python3 -m pip install --quiet pillow
+          python3 - <<'PY'
+          from PIL import Image, ImageDraw
+          from pathlib import Path
+
+          res = Path("android/app/src/main/res")
+          icon = Image.open("public/pwa-512x512.png").convert("RGBA")
+          maskable = Image.open("public/pwa-maskable-512x512.png").convert("RGBA")
+
+          densities = {"mdpi": 1, "hdpi": 1.5, "xhdpi": 2, "xxhdpi": 3, "xxxhdpi": 4}
+
+          for name, factor in densities.items():
+              folder = res / f"mipmap-{name}"
+              size = int(48 * factor)
+              launcher = icon.resize((size, size), Image.LANCZOS)
+              launcher.save(folder / "ic_launcher.png")
+
+              round_icon = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+              mask = Image.new("L", (size, size), 0)
+              ImageDraw.Draw(mask).ellipse((0, 0, size - 1, size - 1), fill=255)
+              round_icon.paste(launcher, (0, 0), mask)
+              round_icon.save(folder / "ic_launcher_round.png")
+
+              fg_size = int(108 * factor)
+              maskable.resize((fg_size, fg_size), Image.LANCZOS).save(
+                  folder / "ic_launcher_foreground.png"
+              )
+
+          bg = res / "values" / "ic_launcher_background.xml"
+          bg.write_text(
+              bg.read_text().replace("#FFFFFF", "#140F0C"), encoding="utf-8"
+          )
+          print("Launcher icons updated")
+          PY
+
+      - name: Build debug APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: keram-ramat-android-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
