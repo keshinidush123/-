@@ -1,0 +1,6 @@
+{
+  "name": "કેરમ રમત",
+  "description": "સાચા લાકડાના બોર્ડ અને ફિઝિક્સ સાથેની ક્લાસિક ગુજરાતી કેરમ ગેમ — કમ્પ્યુટર સામે અથવા ૨ ખેલાડી રમો.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
